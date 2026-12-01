@@ -445,3 +445,35 @@ Advisory review (Fable 5.2) + orchestrator review. Coders implement §1–11 **a
 - CollectOSS wiring now matches upstream `main`: `COLLECTOSS_DATABASE_URL`, `COLLECTOSS_SCHEMA` (default `data`, or `augur_data` for legacy Augur), `DEFAULT_DATA_SOURCE`, and `COLLECTOSS_FALLBACK_TO_GITHUB` replace the earlier host/port/database/username/password variables.
 - The original sibling checkout was on a stale `dev` branch without current CollectOSS support; use upstream `main` when schema columns or tables are missing.
 - `make dev-up` runs an idempotent first-run bootstrap (`scripts/dev-bootstrap.sh`) that enables Upstream Pulse when needed and queues GitHub team sync only when no team members exist; `make dev-enable-upstream` remains a manual alias.
+
+## 14. Simplification round (SUPERSEDES §12.4 where they conflict)
+
+PR review feedback consolidated the dev setup. The mechanics below replace the
+bootstrap script / demo override / second env template.
+
+- **Single env template:** `.env.docker.example` is merged into `.env.example`
+  (one file serves host dev and Docker dev; compose interpolates `.env` and
+  `env_file` injects it, while `environment:` overrides container addresses).
+- **Single compose file, no demo override:** `docker-compose.demo.yml` is
+  removed. Live data stays the default: `DEMO_MODE`/`VITE_DEMO_MODE` interpolate
+  from a Docker-only switch, `${PULSE_DOCKER_DEMO:-false}`, so a host-dev
+  `DEMO_MODE=true` in the shared `.env` never reaches the containers (keeps the
+  intent of §12.2.1). `make dev-up-demo` passes
+  `COMPOSE_PROFILES= PULSE_DOCKER_DEMO=true` inline.
+- **Entrypoint module seeding (restores what §12.4 cut):** `dev-entrypoint.sh`
+  seeds `modules-state.json` when `COMPOSE_PROFILES` (passed through to
+  `pulse-backend` via `${COMPOSE_PROFILES:-}`) contains `upstream`. The write
+  goes through core's storage abstraction
+  (`shared/server/storage.js` `initStorage`/`readFromStorage`/`writeToStorage`),
+  which addresses the rule-2 concern behind the original cut, and it runs before
+  the server loads modules so no restart is needed. The key is only written when
+  absent, so a manual disable via the UI is respected. (A compose `depends_on`
+  ordering can't replace this: unprofiled services cannot depend on profiled
+  ones.)
+- **First-run team sync as a one-shot service:** `upstream-pulse-seed`
+  (`postgres:16-alpine`, profile `upstream`) runs once after
+  `upstream-pulse-backend` is healthy and queues `/api/admin/team-sync` only
+  when no team members exist. `scripts/dev-bootstrap.sh` is removed;
+  `make dev-enable-upstream` remains as a manual alias
+  (`POST .../enable` + `compose restart pulse-backend` + `run upstream-pulse-seed`).
+- `scripts/dev-env.sh` is kept solely for `make dev-check-collectoss`.

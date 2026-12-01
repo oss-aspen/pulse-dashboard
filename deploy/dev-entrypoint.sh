@@ -55,6 +55,30 @@ else
      && { [ ! -f index.html ] || grep -q '<!-- @org-pulse/core -->' index.html; }; then
     cmp -s "$CORE/index.html" index.html 2>/dev/null || cp "$CORE/index.html" index.html
   fi
+
+  # Enable the upstream-pulse module up front when the upstream compose profile
+  # is active: it defaults to disabled and enabling later requires a restart.
+  # Writes go through core's storage abstraction; only seeds when the key is
+  # absent, so a manual disable via the UI is respected.
+  case ",${COMPOSE_PROFILES:-}," in
+    *,upstream,*)
+      node -e '
+        const storage = require("./shared/server/storage");
+        storage.initStorage({ dataDir: "data" });
+        (async () => {
+          const state = (await storage.readFromStorage("modules-state.json")) || {};
+          if (!Object.prototype.hasOwnProperty.call(state, "upstream-pulse")) {
+            state["upstream-pulse"] = true;
+            await storage.writeToStorage("modules-state.json", state);
+            console.log("[dev-entrypoint] upstream profile active: enabled upstream-pulse module");
+          }
+        })().catch((err) => {
+          console.error("[dev-entrypoint] failed to enable upstream-pulse:", err.message);
+          process.exit(1);
+        });
+      '
+      ;;
+  esac
 fi
 
 # Bind-mount file events don't propagate on macOS + Podman: poll instead of node --watch.

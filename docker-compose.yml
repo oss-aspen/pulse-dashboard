@@ -16,8 +16,12 @@ services:
     ports:
       - "3001:3001"
     environment:
-      DEMO_MODE: "false"
+      # Live data by default; .env DEMO_MODE is ignored here (only make dev-up-demo sets PULSE_DOCKER_DEMO).
+      DEMO_MODE: ${PULSE_DOCKER_DEMO:-false}
       DEV_POLLING: ${DEV_POLLING:-false}
+      # Lets dev-entrypoint.sh pre-enable the upstream-pulse module when the
+      # profile is active (shell env beats .env, matching profile selection).
+      COMPOSE_PROFILES: ${COMPOSE_PROFILES:-}
       UPSTREAM_PULSE_API_URL: http://upstream-pulse-backend:4321
       GOOGLE_SERVICE_ACCOUNT_KEY_FILE: /etc/secrets/google-sa-key.json
     volumes:
@@ -40,7 +44,7 @@ services:
       - "5173:5173"
     environment:
       SKIP_INSTALL: "1"
-      VITE_DEMO_MODE: "false"
+      VITE_DEMO_MODE: ${PULSE_DOCKER_DEMO:-false}
       VITE_API_TARGET: http://pulse-backend:3001
       VITE_USE_POLLING: ${DEV_POLLING:-false}
     volumes:

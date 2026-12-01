@@ -160,10 +160,9 @@ test-module: ## Run integration tests for a module (MODULE=<name>)
 # Docker Local Development
 # ========================================
 dev-up: ## Start the full live-data development stack
-	@mkdir -p data secrets
-	@sh scripts/dev-bootstrap.sh preflight
+	mkdir -p data secrets
 	$(COMPOSE) up --build -d
-	@COMPOSE="$(COMPOSE)" sh scripts/dev-bootstrap.sh || echo "WARNING: first-run bootstrap did not complete; continuing."
+	@echo "First run enables upstream-pulse and queues a GitHub team sync automatically."
 
 dev-up-core: ## Start only the Pulse frontend and backend
 	mkdir -p data secrets
@@ -171,7 +170,7 @@ dev-up-core: ## Start only the Pulse frontend and backend
 
 dev-up-demo: ## Start Pulse with fixture data and no upstream services
 	mkdir -p data secrets
-	COMPOSE_PROFILES= $(COMPOSE) -f docker-compose.yml -f docker-compose.demo.yml up --build -d
+	COMPOSE_PROFILES= PULSE_DOCKER_DEMO=true $(COMPOSE) up --build -d
 
 dev-down: ## Stop all development containers, preserving data and volumes
 	$(COMPOSE) --profile upstream down
@@ -183,11 +182,13 @@ dev-reset: ## Remove development containers and named volumes, preserving ./data
 	$(COMPOSE) --profile upstream down -v
 	@echo "Named volumes removed; ./data was preserved (run rm -rf data separately for a full Pulse reset)."
 
-dev-enable-upstream: ## Run the idempotent Upstream Pulse first-run bootstrap
-	@COMPOSE="$(COMPOSE)" sh scripts/dev-bootstrap.sh
+dev-enable-upstream: ## Enable upstream-pulse manually if it was disabled via the UI
+	@curl -fsS -X POST http://localhost:3001/api/admin/modules/upstream-pulse/enable \
+		&& $(COMPOSE) restart pulse-backend \
+		&& $(COMPOSE) --profile upstream run --rm upstream-pulse-seed
 
 dev-check-collectoss: ## Check CollectOSS reachability and read-only schema access
-	@test -f .env || { echo "ERROR: copy .env.docker.example to .env and configure COLLECTOSS_* first"; exit 1; }
+	@test -f .env || { echo "ERROR: copy .env.example to .env and configure COLLECTOSS_* first"; exit 1; }
 	@. scripts/dev-env.sh; \
 		URL="$$(envval COLLECTOSS_DATABASE_URL)"; \
 		SCHEMA="$$(envval COLLECTOSS_SCHEMA)"; \

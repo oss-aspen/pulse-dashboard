@@ -58,7 +58,7 @@ This starts both the Vite frontend (port 5173) and the Express dev server (port 
 Use Compose v2.20+ and clone `upstream-pulse` at `../upstream-pulse`, or set `UPSTREAM_PULSE_DIR` to its location. Then:
 
 ```bash
-cp .env.docker.example .env  # Fill in live credentials, including GITHUB_TOKEN
+cp .env.example .env  # Fill in live credentials, including GITHUB_TOKEN
 make dev-up
 ```
 
@@ -70,7 +70,7 @@ Container development details:
 
 - The repository is bind-mounted at `/app`; `pulse_node_modules` keeps Linux-native dependencies separate from host packages. Only `pulse-backend` runs `npm ci`; `pulse-frontend` sets `SKIP_INSTALL=1` and waits up to 120 seconds for the lockfile hash.
 - Core links (`src`, core modules, and `shared/{server,client}`) are rewritten as relative symlinks. Existing real directories are left untouched with a warning.
-- The backend restarts on code changes but not on writes under `data/`. `DEV_POLLING=true` (the `.env.docker.example` default) switches the backend to a polling watcher (`deploy/dev-watch.js`) and Vite to polling; it is required on macOS with Podman, where bind-mount file events don't propagate. Set `DEV_POLLING=false` on Linux or Docker Desktop if file events work.
+- The backend restarts on code changes but not on writes under `data/`. `DEV_POLLING=true` (the `.env.example` default) switches the backend to a polling watcher (`deploy/dev-watch.js`) and Vite to polling; it is required on macOS with Podman, where bind-mount file events don't propagate. Set `DEV_POLLING=false` on Linux or Docker Desktop if file events work.
 - Containers run as `node` (UID 1000). On hosts with a different UID, add a local Compose `user: "<uid>:0"` override for both Pulse services.
 - Red Hat VPN is required for IPA LDAP and internal GitLab. If VPN DNS stops working after connecting, restart the Podman machine or Docker Desktop.
 

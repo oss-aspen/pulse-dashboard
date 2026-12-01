@@ -25,7 +25,7 @@ Open http://localhost:5173.
 Run Pulse and the full Upstream Pulse stack with hot reload. You need Docker or Podman with Compose v2.20+ and a sibling `upstream-pulse` checkout at `../upstream-pulse` (or set `UPSTREAM_PULSE_DIR`).
 
 ```bash
-cp .env.docker.example .env
+cp .env.example .env
 # Edit .env: JIRA_EMAIL, JIRA_TOKEN, ADMIN_EMAILS, and GITHUB_TOKEN are required.
 make dev-up
 ```
@@ -147,7 +147,7 @@ make dev-up-demo                  # Start Pulse with fixture data
 make dev-down                     # Stop containers, preserving data and volumes
 make dev-logs                     # Follow development logs
 make dev-reset                    # Remove containers and named volumes, preserving ./data
-make dev-enable-upstream          # Run the idempotent first-run bootstrap manually
+make dev-enable-upstream          # Re-enable upstream-pulse if disabled via the UI
 make dev-check-collectoss         # Verify CollectOSS access with a read-only probe
 
 # Container-based tests (requires Docker/Podman)

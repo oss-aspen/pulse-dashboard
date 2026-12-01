@@ -83,6 +83,29 @@ services:
       upstream-pulse-redis:
         condition: service_healthy
 
+  # One-shot: queues the initial GitHub team sync on first run (idempotent —
+  # skips when team members already exist).
+  upstream-pulse-seed:
+    image: postgres:16-alpine
+    profiles: ["upstream"]
+    restart: "no"
+    depends_on:
+      upstream-pulse-backend:
+        condition: service_healthy
+    command:
+      - sh
+      - -c
+      - |
+        members=$$(wget -qO- 'http://upstream-pulse-backend:4321/api/team-members?limit=1' || true)
+        total=$$(printf '%s' "$$members" | sed -n 's/.*"total"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')
+        if [ "$${total:-0}" -gt 0 ]; then
+          echo "[seed] team members already present; skipping GitHub team sync"
+        elif wget -qO- --post-data='' http://upstream-pulse-backend:4321/api/admin/team-sync >/dev/null; then
+          echo "[seed] queued initial GitHub team sync"
+        else
+          echo "[seed] WARNING: could not queue the initial team sync" >&2
+        fi
+
   upstream-pulse-worker:
     <<: *upstream-app
     command: ["node", "dist/worker.js"]
