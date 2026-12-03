@@ -1,4 +1,4 @@
-.PHONY: build-frontend-image build-backend-image pull-core-images smoke-test _start-frontend clean-smoke-test clean-integration-test test-module help
+.PHONY: build-frontend-image build-backend-image pull-core-images smoke-test _start-frontend clean-smoke-test clean-integration-test test-module help dev-up dev-up-core dev-up-demo dev-down dev-logs dev-reset dev-enable-upstream dev-check-collectoss
 
 FRONTEND_IMAGE ?= frontend-smoke-local
 BACKEND_IMAGE ?= backend-smoke-local
@@ -12,6 +12,7 @@ WORKSPACE := /workspace
 
 # Used for configuring container-based commands
 CONTAINER_RUNTIME ?= $(shell basename $$(command -v podman 2>/dev/null) || echo "docker")
+COMPOSE ?= $(CONTAINER_RUNTIME) compose
 OS := $(shell uname -s)
 
 # Environment variables for Playwright container
@@ -154,6 +155,41 @@ test-module: ## Run integration tests for a module (MODULE=<name>)
 		(EXIT_CODE=$$?; $(MAKE) clean-integration-test; exit $$EXIT_CODE)
 	@echo "Integration tests for $(MODULE) passed!"
 	@$(MAKE) clean-integration-test
+
+# ========================================
+# Docker Local Development
+# ========================================
+dev-up: ## Start the full live-data development stack
+	mkdir -p data secrets
+	CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" sh scripts/dev-collectoss.sh preflight
+	$(COMPOSE) up --build -d
+	@echo "First run enables upstream-pulse and queues a GitHub team sync automatically."
+
+dev-up-core: ## Start only the Pulse frontend and backend
+	mkdir -p data secrets
+	COMPOSE_PROFILES= $(COMPOSE) up --build -d
+
+dev-up-demo: ## Start Pulse with fixture data and no upstream services
+	mkdir -p data secrets
+	COMPOSE_PROFILES= PULSE_DOCKER_DEMO=true $(COMPOSE) up --build -d
+
+dev-down: ## Stop all development containers, preserving data and volumes
+	$(COMPOSE) --profile upstream down
+
+dev-logs: ## Follow logs from all development services
+	$(COMPOSE) --profile upstream logs -f
+
+dev-reset: ## Remove development containers and named volumes, preserving ./data
+	$(COMPOSE) --profile upstream down -v
+	@echo "Named volumes removed; ./data was preserved (run rm -rf data separately for a full Pulse reset)."
+
+dev-enable-upstream: ## Enable upstream-pulse manually if it was disabled via the UI
+	@curl -fsS -X POST http://localhost:3001/api/admin/modules/upstream-pulse/enable \
+		&& $(COMPOSE) restart pulse-backend \
+		&& $(COMPOSE) --profile upstream run --rm upstream-pulse-seed
+
+dev-check-collectoss: ## Check CollectOSS reachability and read-only schema access
+	@CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" sh scripts/dev-collectoss.sh check
 
 # ========================================
 # Clean targets

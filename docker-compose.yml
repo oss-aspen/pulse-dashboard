@@ -1,0 +1,190 @@
+# Local development stack. Use `make dev-up` (see README).
+#  - Pulse (always): pulse-backend, pulse-frontend
+#  - Upstream Pulse (profile "upstream", on by default via COMPOSE_PROFILES):
+#    postgres, redis, migrate, backend, seed, worker — built from a sibling
+#    ../upstream-pulse checkout and reading contribution data from CollectOSS.
+
+x-pulse-dev: &pulse-dev
+  image: pulse-dashboard-dev:local
+  build:
+    context: .
+    dockerfile: deploy/dev.Dockerfile
+
+x-upstream-app: &upstream-app
+  image: upstream-pulse-backend:local
+  build:
+    context: ${UPSTREAM_PULSE_DIR:-../upstream-pulse}/backend
+  profiles: ["upstream"]
+
+x-upstream-env: &upstream-env
+  DATABASE_URL: &upstream-database-url postgresql://postgres:password@upstream-pulse-postgres:5432/upstream_pulse
+  REDIS_URL: &upstream-redis-url redis://upstream-pulse-redis:6379
+  NODE_ENV: &upstream-node-env development
+  GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+  GITHUB_TEAM_TOKEN: ${GITHUB_TEAM_TOKEN:-}
+  GITHUB_TEAM_ORG: ${GITHUB_TEAM_ORG:-opendatahub-io}
+  ORG_NAME: ${ORG_NAME:-Red Hat}
+  TEAM_EMAIL_DOMAIN: ${TEAM_EMAIL_DOMAIN:-redhat.com}
+  GOOGLE_AI_API_KEY: ${GOOGLE_AI_API_KEY:-}
+  # Without credentials this fallback yields a non-empty userless URL; use `make dev-up`, whose preflight blocks missing/placeholder credentials.
+  COLLECTOSS_DATABASE_URL: ${COLLECTOSS_DATABASE_URL:-postgresql://${AUGUR_USERNAME:-}:${AUGUR_PASSWORD:-}@${AUGUR_HOST:-host.containers.internal}:${AUGUR_PORT:-5411}/${AUGUR_DATABASE:-augur}}
+  COLLECTOSS_SCHEMA: ${COLLECTOSS_SCHEMA:-${AUGUR_SCHEMA:-data}}
+  DEFAULT_DATA_SOURCE: ${DEFAULT_DATA_SOURCE:-collectoss}
+  COLLECTOSS_FALLBACK_TO_GITHUB: ${COLLECTOSS_FALLBACK_TO_GITHUB:-false}
+
+services:
+  # ── Pulse ────────────────────────────────────────────────────────────────
+  pulse-backend:
+    <<: *pulse-dev
+    env_file:
+      - path: .env
+        required: false
+    ports:
+      - "3001:3001"
+    environment:
+      # Live data by default; .env DEMO_MODE is ignored here (only make dev-up-demo sets PULSE_DOCKER_DEMO).
+      DEMO_MODE: ${PULSE_DOCKER_DEMO:-false}
+      DEV_POLLING: ${DEV_POLLING:-false}
+      # Lets dev-entrypoint.sh pre-enable the upstream-pulse module when the
+      # profile is active (shell env beats .env, matching profile selection).
+      COMPOSE_PROFILES: ${COMPOSE_PROFILES:-}
+      UPSTREAM_PULSE_API_URL: http://upstream-pulse-backend:4321
+      GOOGLE_SERVICE_ACCOUNT_KEY_FILE: /etc/secrets/google-sa-key.json
+    volumes:
+      - .:/app:z
+      - pulse_node_modules:/app/node_modules
+      - ./secrets:/etc/secrets:ro,z
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:3001/api/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+      start_period: 120s
+
+  pulse-frontend:
+    <<: *pulse-dev
+    command: ["npx", "vite", "--host", "0.0.0.0"]
+    ports:
+      - "5173:5173"
+    environment:
+      SKIP_INSTALL: "1"
+      VITE_DEMO_MODE: ${PULSE_DOCKER_DEMO:-false}
+      VITE_API_TARGET: http://pulse-backend:3001
+      VITE_USE_POLLING: ${DEV_POLLING:-false}
+    volumes:
+      - .:/app:z
+      - pulse_node_modules:/app/node_modules
+    depends_on:
+      pulse-backend:
+        condition: service_healthy
+
+  # ── Upstream Pulse (profile: upstream) ───────────────────────────────────
+  upstream-pulse-postgres:
+    image: postgres:16-alpine
+    profiles: ["upstream"]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: upstream_pulse
+    ports:
+      - "${UPSTREAM_DB_PORT:-5433}:5432"
+    volumes:
+      - upstream_pulse_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d upstream_pulse"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  upstream-pulse-redis:
+    image: redis:7-alpine
+    profiles: ["upstream"]
+    volumes:
+      - upstream_pulse_redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  upstream-pulse-migrate:
+    <<: *upstream-app
+    restart: "no"
+    # Same entrypoint upstream-pulse's OpenShift init container uses (the image ships dist/, not tsx).
+    command: ["node", "dist/shared/database/run-migrate.js"]
+    environment:
+      HOME: /tmp
+      DATABASE_URL: *upstream-database-url
+      REDIS_URL: *upstream-redis-url
+      NODE_ENV: *upstream-node-env
+    depends_on:
+      upstream-pulse-postgres:
+        condition: service_healthy
+
+  upstream-pulse-backend:
+    <<: *upstream-app
+    ports:
+      - "4321:4321"
+    environment:
+      <<: *upstream-env
+      PORT: 4321
+      ADMIN_USERS: ${UPSTREAM_ADMIN_USERS:-roster-sync-service}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+      - "host.containers.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4321/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    depends_on:
+      upstream-pulse-migrate:
+        condition: service_completed_successfully
+      upstream-pulse-redis:
+        condition: service_healthy
+
+  # One-shot: queues the initial GitHub team sync on first run (idempotent —
+  # skips when team members already exist).
+  upstream-pulse-seed:
+    image: postgres:16-alpine
+    profiles: ["upstream"]
+    restart: "no"
+    depends_on:
+      upstream-pulse-backend:
+        condition: service_healthy
+    command:
+      - sh
+      - -c
+      - |
+        members=$$(wget -qO- 'http://upstream-pulse-backend:4321/api/team-members?limit=1' || true)
+        total=$$(printf '%s' "$$members" | sed -n 's/.*"total"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')
+        if [ "$${total:-0}" -gt 0 ]; then
+          echo "[seed] team members already present; skipping GitHub team sync"
+        elif wget -qO- --header='Content-Type: application/json' --post-data='{}' http://upstream-pulse-backend:4321/api/admin/team-sync >/dev/null; then
+          echo "[seed] queued initial GitHub team sync"
+        else
+          echo "[seed] WARNING: could not queue the initial team sync" >&2
+        fi
+
+  upstream-pulse-worker:
+    <<: *upstream-app
+    command: ["node", "dist/worker.js"]
+    environment:
+      <<: *upstream-env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+      - "host.containers.internal:host-gateway"
+    depends_on:
+      upstream-pulse-migrate:
+        condition: service_completed_successfully
+      upstream-pulse-postgres:
+        condition: service_healthy
+      upstream-pulse-redis:
+        condition: service_healthy
+
+volumes:
+  pulse_node_modules:
+  upstream_pulse_pgdata:
+  upstream_pulse_redisdata:
