@@ -477,3 +477,63 @@ bootstrap script / demo override / second env template.
   `make dev-enable-upstream` remains as a manual alias
   (`POST .../enable` + `compose restart pulse-backend` + `run upstream-pulse-seed`).
 - `scripts/dev-env.sh` is kept solely for `make dev-check-collectoss`.
+- **Upstream entry point trade-off:** the 8Knot-compatible `AUGUR_*` fallback can compose a non-empty URL with empty credentials, so `make dev-up` (not raw `docker compose up`) is the supported entry point because its preflight rejects missing or placeholder CollectOSS credentials before Compose starts.
+
+## 15. CollectOSS as default data source
+
+**Decision:** with the `upstream` profile, contribution data is read from
+CollectOSS, matching 8Knot. GitHub fallback is disabled so local numbers remain
+consistent with 8Knot. This supersedes earlier sections that treated CollectOSS
+as optional or GitHub as the default contribution source.
+
+### Variables and defaults
+
+- `DEFAULT_DATA_SOURCE=collectoss` by default. It applies only to newly added
+  projects; projects created earlier keep the data source stored on the project.
+- `COLLECTOSS_FALLBACK_TO_GITHUB=false` by default. If a repo is absent from
+  CollectOSS, collection reports an error instead of silently using GitHub.
+- `COLLECTOSS_SCHEMA=data` by default (CollectOSS 1.0). Legacy Augur databases
+  used `augur_data`.
+- `COLLECTOSS_DATABASE_URL` remains the explicit single-URL form. When it is
+  empty, Compose builds the URL from 8Knot-compatible `AUGUR_USERNAME`,
+  `AUGUR_PASSWORD`, `AUGUR_HOST` (default `host.containers.internal`),
+  `AUGUR_PORT` (default `5411`), and `AUGUR_DATABASE` (default `augur`).
+  Explicit `COLLECTOSS_*` values win over `AUGUR_*` values.
+- Passwords containing `@`, `:`, or `/` must use the single-URL form with those
+  characters URL-encoded.
+- `upstream-pulse-backend` and `upstream-pulse-worker` map both
+  `host.docker.internal` and `host.containers.internal` to `host-gateway`, so a
+  host SSH tunnel is reachable under either hostname on Docker and Podman.
+
+GitHub is still required for team sync, governance (`OWNERS`), and leadership
+data, so `GITHUB_TOKEN` remains required for the full upstream stack.
+
+### Comparison with 8Knot
+
+| Behavior | 8Knot | pulse-dashboard local dev |
+|---|---|---|
+| CollectOSS database | Existing external DB, normally reached through the developer's SSH tunnel on `host.containers.internal:5411` | Same |
+| Schema | `data` on current CollectOSS 1.0 DBs; legacy DBs used `augur_data` | Same |
+| DB access | Read-only use of a shared DB; a local copy can be used instead | Same recommendation |
+| Contribution source | CollectOSS/Augur data | CollectOSS only; no GitHub fallback |
+| Env vars | `AUGUR_*` | Same `AUGUR_*` vars accepted, with explicit `COLLECTOSS_*` override |
+| Team sync / governance / leadership | Not part of 8Knot's contribution path | Still use GitHub in `upstream-pulse` |
+| Project onboarding | Repos are expected to exist in the DB | Manual project add remains an `upstream-pulse` difference to raise upstream |
+
+### Preflight
+
+`make dev-up` runs `scripts/dev-collectoss.sh preflight` before Compose. When
+the effective `COMPOSE_PROFILES` contains `upstream` and the effective
+`DEFAULT_DATA_SOURCE` is `collectoss` (the default), it fails before starting
+containers if neither `COLLECTOSS_DATABASE_URL` nor both `AUGUR_USERNAME` and
+`AUGUR_PASSWORD` are configured, or if the resolved URL still contains a `<`
+placeholder. It then runs a non-fatal `pg_isready` probe in an ephemeral
+`postgres:16-alpine` container, passing only `COLLECTOSS_DATABASE_URL` in the
+container environment and never printing the URL. A failed probe prints
+"CollectOSS DB not reachable — is your SSH tunnel to port 5411 up?" and does
+not stop startup. `make dev-up-core` and `make dev-up-demo` clear the upstream
+profile and do not require CollectOSS.
+
+`make dev-check-collectoss` uses the same URL/schema resolution, validates the
+schema name, and performs the full read-only `SELECT count(*) FROM <schema>.repo`
+check without printing the URL.

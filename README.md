@@ -22,17 +22,19 @@ Open http://localhost:5173.
 
 ## Quick Start (Docker — Live Data)
 
-Run Pulse and the full Upstream Pulse stack with hot reload. You need Docker or Podman with Compose v2.20+ and a sibling `upstream-pulse` checkout at `../upstream-pulse` (or set `UPSTREAM_PULSE_DIR`).
+Run Pulse and the full Upstream Pulse stack with hot reload. You need Docker or Podman with Compose v2.20+, a sibling `upstream-pulse` checkout at `../upstream-pulse` (or set `UPSTREAM_PULSE_DIR`), and access to the team CollectOSS database through your SSH tunnel (the same tunnel used for 8Knot, normally local port 5411).
 
 ```bash
 cp .env.example .env
-# Edit .env: JIRA_EMAIL, JIRA_TOKEN, ADMIN_EMAILS, and GITHUB_TOKEN are required.
+# Edit .env: JIRA_EMAIL, JIRA_TOKEN, ADMIN_EMAILS, GITHUB_TOKEN, and CollectOSS settings are required.
 make dev-up
 ```
 
-`GITHUB_TOKEN` must be a classic PAT with `read:user`, `repo`, and `read:org` for the full stack. Use `make dev-up-core` to run only Pulse without the sibling checkout, or `make dev-up-demo` for fixture data without credentials.
+Use `make dev-up` rather than raw `docker compose up` for the upstream profile; it validates CollectOSS credentials before starting the stack.
 
-For an existing CollectOSS database, set `COLLECTOSS_DATABASE_URL` to a read-only PostgreSQL URL. `COLLECTOSS_SCHEMA` defaults to `data`; use `augur_data` for legacy Augur databases. With 8Knot, compose `AUGUR_USERNAME`, `AUGUR_PASSWORD`, `AUGUR_HOST`, `AUGUR_PORT`, and `AUGUR_DATABASE` into the URL, and map `AUGUR_SCHEMA=augur_data` to `COLLECTOSS_SCHEMA=augur_data` (`AUGUR_LOGIN_ENABLED` is 8Knot UI configuration only). For a database or tunnel on your host, use `host.docker.internal` in the URL with Docker or Podman >= 5.x; on Linux, bind tunnels to `0.0.0.0` (`oc port-forward --address 0.0.0.0` or `ssh -L 0.0.0.0:5411:…`) so containers can reach them. Run `make dev-check-collectoss` to verify reachability, credentials, and read-only schema access. Set `DEFAULT_DATA_SOURCE=collectoss` to make newly added projects use CollectOSS; `COLLECTOSS_FALLBACK_TO_GITHUB=true` keeps GitHub fallback enabled.
+Contribution data comes from CollectOSS, matching 8Knot; there is no GitHub fallback. Newly added projects use CollectOSS by default, so their repos must already exist in CollectOSS or collection reports an error. Projects created earlier keep their original data source. `GITHUB_TOKEN` must still be a classic PAT with `read:user`, `repo`, and `read:org` because team sync, governance (OWNERS), and leadership use GitHub. Use `make dev-up-core` to run only Pulse without the sibling checkout and without CollectOSS, or `make dev-up-demo` for fixture data without credentials.
+
+Configure CollectOSS with either the 8Knot-compatible `AUGUR_USERNAME`, `AUGUR_PASSWORD`, `AUGUR_HOST`, `AUGUR_PORT`, `AUGUR_DATABASE`, and `AUGUR_SCHEMA` variables or an explicit read-only `COLLECTOSS_DATABASE_URL` (explicit `COLLECTOSS_*` values win). The current team schema is `data`; old Augur databases used `augur_data`. `AUGUR_LOGIN_ENABLED` is 8Knot UI configuration only. Use `host.containers.internal` for a host tunnel (Docker Desktop also accepts `host.docker.internal`); on Linux, bind tunnels to `0.0.0.0` (`oc port-forward --address 0.0.0.0` or `ssh -L 0.0.0.0:5411:…`) so containers can reach them. Passwords containing `@`, `:`, or `/` need the URL form with URL-encoding. `make dev-up` fails fast when CollectOSS is unconfigured and then runs a non-fatal reachability probe; run `make dev-check-collectoss` to verify reachability, credentials, and read-only schema access.
 
 First data:
 
@@ -76,7 +78,7 @@ JIRA_EMAIL=you@redhat.com
 JIRA_TOKEN=your-jira-api-token        # From https://id.atlassian.com/manage-profile/security/api-tokens
 ADMIN_EMAILS=you@redhat.com
 
-# Optional — GitHub contribution stats
+# Optional — GitHub API access
 GITHUB_TOKEN=your-github-classic-pat   # Classic PAT with read:user scope
 
 # Optional — automated roster sync from Google Sheets

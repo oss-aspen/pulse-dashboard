@@ -14,10 +14,11 @@ x-upstream-env: &upstream-env
   ORG_NAME: ${ORG_NAME:-Red Hat}
   TEAM_EMAIL_DOMAIN: ${TEAM_EMAIL_DOMAIN:-redhat.com}
   GOOGLE_AI_API_KEY: ${GOOGLE_AI_API_KEY:-}
-  COLLECTOSS_DATABASE_URL: ${COLLECTOSS_DATABASE_URL:-}
-  COLLECTOSS_SCHEMA: ${COLLECTOSS_SCHEMA:-data}
-  DEFAULT_DATA_SOURCE: ${DEFAULT_DATA_SOURCE:-github}
-  COLLECTOSS_FALLBACK_TO_GITHUB: ${COLLECTOSS_FALLBACK_TO_GITHUB:-true}
+  # Without credentials this fallback yields a non-empty userless URL; use `make dev-up`, whose preflight blocks missing/placeholder credentials.
+  COLLECTOSS_DATABASE_URL: ${COLLECTOSS_DATABASE_URL:-postgresql://${AUGUR_USERNAME:-}:${AUGUR_PASSWORD:-}@${AUGUR_HOST:-host.containers.internal}:${AUGUR_PORT:-5411}/${AUGUR_DATABASE:-augur}}
+  COLLECTOSS_SCHEMA: ${COLLECTOSS_SCHEMA:-${AUGUR_SCHEMA:-data}}
+  DEFAULT_DATA_SOURCE: ${DEFAULT_DATA_SOURCE:-collectoss}
+  COLLECTOSS_FALLBACK_TO_GITHUB: ${COLLECTOSS_FALLBACK_TO_GITHUB:-false}
 
 services:
   upstream-pulse-postgres:
@@ -72,6 +73,7 @@ services:
       ADMIN_USERS: ${UPSTREAM_ADMIN_USERS:-roster-sync-service}
     extra_hosts:
       - "host.docker.internal:host-gateway"
+      - "host.containers.internal:host-gateway"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4321/ready"]
       interval: 5s
@@ -100,7 +102,7 @@ services:
         total=$$(printf '%s' "$$members" | sed -n 's/.*"total"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')
         if [ "$${total:-0}" -gt 0 ]; then
           echo "[seed] team members already present; skipping GitHub team sync"
-        elif wget -qO- --post-data='' http://upstream-pulse-backend:4321/api/admin/team-sync >/dev/null; then
+        elif wget -qO- --header='Content-Type: application/json' --post-data='{}' http://upstream-pulse-backend:4321/api/admin/team-sync >/dev/null; then
           echo "[seed] queued initial GitHub team sync"
         else
           echo "[seed] WARNING: could not queue the initial team sync" >&2
@@ -113,6 +115,7 @@ services:
       <<: *upstream-env
     extra_hosts:
       - "host.docker.internal:host-gateway"
+      - "host.containers.internal:host-gateway"
     depends_on:
       upstream-pulse-migrate:
         condition: service_completed_successfully

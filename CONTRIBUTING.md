@@ -55,14 +55,16 @@ This starts both the Vite frontend (port 5173) and the Express dev server (port 
 
 ### 4. Containerized alternative (Docker/Podman)
 
-Use Compose v2.20+ and clone `upstream-pulse` at `../upstream-pulse`, or set `UPSTREAM_PULSE_DIR` to its location. Then:
+Use Compose v2.20+, clone `upstream-pulse` at `../upstream-pulse` (or set `UPSTREAM_PULSE_DIR`), and start your SSH tunnel to the team CollectOSS database (the same tunnel used for 8Knot, normally local port 5411). Then:
 
 ```bash
-cp .env.example .env  # Fill in live credentials, including GITHUB_TOKEN
+cp .env.example .env  # Fill in live credentials, including GITHUB_TOKEN and CollectOSS settings
 make dev-up
 ```
 
-Use `make dev-up-core` without the Upstream Pulse checkout, or `make dev-up-demo` for fixture mode. The same Compose files support Docker and Podman; on Apple Silicon, images build and run natively as `arm64` without `--platform linux/amd64`.
+Use `make dev-up` rather than raw `docker compose up` for the upstream profile; it validates CollectOSS credentials before starting the stack.
+
+Contribution data comes from CollectOSS, matching 8Knot; there is no GitHub fallback. Newly added projects use CollectOSS by default, so their repos must already exist in CollectOSS or collection reports an error. Projects created earlier keep their original data source. `GITHUB_TOKEN` is still required because team sync, governance (OWNERS), and leadership use GitHub. Use `make dev-up-core` without the Upstream Pulse checkout or CollectOSS, or `make dev-up-demo` for fixture mode. The same Compose files support Docker and Podman; on Apple Silicon, images build and run natively as `arm64` without `--platform linux/amd64`.
 
 On the first run, `make dev-up` enables Upstream Pulse and queues GitHub team sync when no team members exist. Use **Upstream Pulse → Portfolio → Add Project** (the Dashboard's + Add only appears once a project exists) in the UI to paste a GitHub repo URL and pick an existing org; Portfolio orgs only group repos and show no data until repos are added. Data persists across `dev-down`/`dev-up` and is wiped only by `dev-reset`; team sync also runs weekly.
 
@@ -74,7 +76,7 @@ Container development details:
 - Containers run as `node` (UID 1000). On hosts with a different UID, add a local Compose `user: "<uid>:0"` override for both Pulse services.
 - Red Hat VPN is required for IPA LDAP and internal GitLab. If VPN DNS stops working after connecting, restart the Podman machine or Docker Desktop.
 
-For CollectOSS, configure `COLLECTOSS_DATABASE_URL` with a read-only PostgreSQL URL and run `make dev-check-collectoss`. `COLLECTOSS_SCHEMA` defaults to `data` (`augur_data` for legacy Augur databases). Use `host.docker.internal` in the URL for a host database or tunnel (Docker or Podman >= 5.x); Linux tunnels must bind `0.0.0.0` (`oc port-forward --address 0.0.0.0` or `ssh -L 0.0.0.0:5411:…`). See README for the 8Knot `AUGUR_*` mapping. Set `DEFAULT_DATA_SOURCE=collectoss` to make newly added projects use CollectOSS, and use `COLLECTOSS_FALLBACK_TO_GITHUB=false` to disable GitHub fallback.
+Configure CollectOSS with either 8Knot-compatible `AUGUR_*` variables or an explicit read-only `COLLECTOSS_DATABASE_URL` (explicit `COLLECTOSS_*` values win; passwords containing `@`, `:`, or `/` need the URL form with URL-encoding). The current team schema is `data`; old Augur databases used `augur_data`. Use `host.containers.internal` for a host tunnel (Docker Desktop also accepts `host.docker.internal`); Linux tunnels must bind `0.0.0.0` (`oc port-forward --address 0.0.0.0` or `ssh -L 0.0.0.0:5411:…`). `make dev-up` fails fast when CollectOSS is unconfigured and then runs a non-fatal reachability probe; run `make dev-check-collectoss` for the full read-only schema check.
 
 To self-host CollectOSS, run `docker compose up` inside `../collectoss-dev` as a separate stack or restore its sample database dump from docs.collectoss.org, then point `COLLECTOSS_DATABASE_URL` at it. A fresh CollectOSS database starts empty and needs harvesting before it contains useful data.
 

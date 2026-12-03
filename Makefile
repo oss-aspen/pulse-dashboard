@@ -161,6 +161,7 @@ test-module: ## Run integration tests for a module (MODULE=<name>)
 # ========================================
 dev-up: ## Start the full live-data development stack
 	mkdir -p data secrets
+	CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" sh scripts/dev-collectoss.sh preflight
 	$(COMPOSE) up --build -d
 	@echo "First run enables upstream-pulse and queues a GitHub team sync automatically."
 
@@ -188,25 +189,7 @@ dev-enable-upstream: ## Enable upstream-pulse manually if it was disabled via th
 		&& $(COMPOSE) --profile upstream run --rm upstream-pulse-seed
 
 dev-check-collectoss: ## Check CollectOSS reachability and read-only schema access
-	@test -f .env || { echo "ERROR: copy .env.example to .env and configure COLLECTOSS_* first"; exit 1; }
-	@. scripts/dev-env.sh; \
-		URL="$$(envval COLLECTOSS_DATABASE_URL)"; \
-		SCHEMA="$$(envval COLLECTOSS_SCHEMA)"; \
-		SCHEMA="$${SCHEMA:-data}"; \
-		if [ -z "$$URL" ]; then echo "ERROR: set COLLECTOSS_DATABASE_URL in .env"; exit 1; fi; \
-		if ! printf '%s' "$$SCHEMA" | grep -Eq '^[a-z_][a-z0-9_]*$$'; then \
-			echo "ERROR: COLLECTOSS_SCHEMA must match ^[a-z_][a-z0-9_]*$$"; exit 1; \
-		fi; \
-		COLLECTOSS_DATABASE_URL="$$URL" COLLECTOSS_SCHEMA="$$SCHEMA" \
-		$(CONTAINER_RUNTIME) run --rm \
-			--add-host=host.docker.internal:host-gateway \
-			-e COLLECTOSS_DATABASE_URL \
-			-e COLLECTOSS_SCHEMA \
-			postgres:16-alpine sh -c '\
-			set -e; \
-			pg_isready -d "$$COLLECTOSS_DATABASE_URL"; \
-			PGOPTIONS="-c default_transaction_read_only=on" \
-				psql -d "$$COLLECTOSS_DATABASE_URL" -c "SELECT count(*) AS repo_count FROM $${COLLECTOSS_SCHEMA}.repo;"'
+	@CONTAINER_RUNTIME="$(CONTAINER_RUNTIME)" sh scripts/dev-collectoss.sh check
 
 # ========================================
 # Clean targets
