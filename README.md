@@ -42,6 +42,12 @@ First data:
 2. In the UI, open **Upstream Pulse → Portfolio → Add Project** (the Dashboard's + Add only appears once a project exists), paste a GitHub repo URL, and pick an existing org. Portfolio orgs are only groupings and show no data until repos are added.
 3. Data persists across `make dev-down` and `make dev-up`; only `make dev-reset` wipes it. Team sync re-runs weekly.
 
+### Known differences from 8Knot
+
+- Upstream Pulse still calls the GitHub API for team sync (org members), governance (OWNERS files), and leadership; only contribution data comes from CollectOSS.
+- Projects are added one by one in **Portfolio → Add Project**; there is no picker that lists every repo CollectOSS already holds.
+- People & Teams needs a synced roster (VPN + IPA or the Google Sheet); without one it shows "Failed to refresh".
+
 ### Troubleshooting
 
 - **`column ... does not exist` or missing tables:** update the sibling checkout to current `main` by running `git switch main && git pull` inside `../upstream-pulse`, then run `make dev-up` again.
