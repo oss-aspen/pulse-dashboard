@@ -27,6 +27,6 @@ configMapGenerator:
   name: nginx-config-template
 images:
 - name: quay.io/osaipo-data/org-pulse-core-backend
-  newTag: d1b9ca4555bc0f676350cacf390de878a8351fad
+  newTag: 1398a6fea42e0560779cf244a5927c3ca1c4a0e9
 - name: quay.io/osaipo-data/org-pulse-core-frontend
-  newTag: d1b9ca4555bc0f676350cacf390de878a8351fad
+  newTag: 1398a6fea42e0560779cf244a5927c3ca1c4a0e9
