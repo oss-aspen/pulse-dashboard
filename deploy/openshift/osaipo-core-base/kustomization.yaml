@@ -7,6 +7,7 @@ resources:
 - backend-pvc.yaml
 - frontend-deployment.yaml
 - frontend-service.yaml
+- federation-service.yaml
 - frontend-route.yaml
 - api-route.yaml
 - serviceaccount.yaml
@@ -20,6 +21,9 @@ configMapGenerator:
   - JIRA_HOST=https://redhat.atlassian.net
   - ADMIN_EMAILS=
   - CRON_ADMIN_EMAIL=
+  - ORGPULSE_FEDERATION_JWKS_URL=
+  - ORGPULSE_FEDERATION_AUDIENCE=
+  - ORGPULSE_FEDERATION_ISSUER=orgpulse
   - DB_NAME=org-pulse
   name: team-tracker-config
 - files:
@@ -27,6 +31,6 @@ configMapGenerator:
   name: nginx-config-template
 images:
 - name: quay.io/osaipo-data/org-pulse-core-backend
-  newTag: d1b9ca4555bc0f676350cacf390de878a8351fad
+  newTag: 9485e3ce71424e46792f7a9aa9c7582a48a43757
 - name: quay.io/osaipo-data/org-pulse-core-frontend
-  newTag: d1b9ca4555bc0f676350cacf390de878a8351fad
+  newTag: 9485e3ce71424e46792f7a9aa9c7582a48a43757
