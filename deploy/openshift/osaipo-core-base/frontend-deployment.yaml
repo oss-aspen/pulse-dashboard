@@ -48,7 +48,7 @@ spec:
               cpu: "50m"
       containers:
         - name: oauth-proxy
-          image: quay.io/openshift/origin-oauth-proxy:4.16
+          image: quay.io/openshift/origin-oauth-proxy:4.20
           ports:
             - containerPort: 4180
               name: proxy
@@ -83,6 +83,9 @@ spec:
           image: quay.io/osaipo-data/org-pulse-core-frontend:latest
           ports:
             - containerPort: 8080
+              protocol: TCP
+            - containerPort: 8081
+              name: federation
               protocol: TCP
           volumeMounts:
             - name: rendered-config
